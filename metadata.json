@@ -1,0 +1,4 @@
+{
+  "name": "SchemaScope",
+  "description": "Database schema visualizer, interactive ERD builder, and SQL/HCL migration & schema diff tool powered by PostgreSQL and Drizzle ORM."
+}
