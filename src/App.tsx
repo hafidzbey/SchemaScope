@@ -21,6 +21,7 @@ import {
 } from './components/ErdBuilderModals.tsx';
 import { computeClientSchemaDiff } from './utils/clientDiff.ts';
 import { domainConfig } from './config/domainConfig';
+import { DEMO_USER, getDemoBundle, isDemoCredentials } from './demo/demoBundle.ts';
 import type {
   AuthUserDTO,
   WorkspaceDTO,
@@ -45,6 +46,7 @@ export default function App() {
   const [user, setUser] = useState<AuthUserDTO | null>(null);
   const [hasUsers, setHasUsers] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
   // Workspace Data
   const [workspaces, setWorkspaces] = useState<WorkspaceDTO[]>([]);
@@ -134,38 +136,74 @@ export default function App() {
     [apiFetch],
   );
 
-  // Initial Boot: load auth status + public preview matching mockup
+  // Frontend-only demo bundle so visitors can explore without a backend.
+  const applyDemoBundle = useCallback(() => {
+    const demo = getDemoBundle();
+    setBundle(demo);
+    setWorkspaces([demo.workspace]);
+    setFromSnapshotId(demo.workspace.baselineSnapshotId);
+    setToSnapshotId(demo.workspace.activeSnapshotId);
+    setDraftGraph(null);
+    setHasUnsavedEdits(false);
+    setSchemaFilter('ALL');
+    setIsDemoMode(true);
+  }, []);
+
+  const handleDemoLogin = useCallback(() => {
+    setToken(null);
+    setUser(DEMO_USER);
+    applyDemoBundle();
+    setAuthModalOpen(false);
+    showToast('Signed in as Demo Visitor (demo mode)');
+  }, [applyDemoBundle, showToast]);
+
+  // Initial Boot: load auth status + public preview matching mockup.
+  // If the backend is unreachable (e.g. static Vercel deploy), fall back to
+  // the labeled demo bundle instead of sticking on the loading screen, so
+  // visitors can still reach the login modal and demo account.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [statusRes, previewRes] = await Promise.all([
-          fetch('/api/auth/status').then((r) => r.json()),
-          fetch('/api/preview').then((r) => r.json()),
-        ]);
+        const statusRes = await fetch('/api/auth/status')
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+        if (!cancelled && statusRes) setHasUsers(Boolean(statusRes.hasUsers));
+        const previewRes = await fetch('/api/preview').then((r) => {
+          if (!r.ok) throw new Error(`Preview failed (${r.status})`);
+          return r.json();
+        });
         if (cancelled) return;
-        setHasUsers(Boolean(statusRes.hasUsers));
         const previewBundle = previewRes as WorkspaceBundle;
+        if (!previewBundle?.workspace || !Array.isArray(previewBundle.snapshots)) {
+          throw new Error('Preview bundle unavailable');
+        }
         setBundle(previewBundle);
         setWorkspaces([previewBundle.workspace]);
         setFromSnapshotId(previewBundle.workspace.baselineSnapshotId);
         setToSnapshotId(previewBundle.workspace.activeSnapshotId);
+        setIsDemoMode(Boolean(previewBundle.isDemoMode));
       } catch {
-        if (!cancelled) showToast('Failed to initialize DBLens workspace', true);
+        if (!cancelled) applyDemoBundle();
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [showToast]);
+  }, [applyDemoBundle]);
 
   const handleLogin = async (email: string, password: string) => {
+    if (isDemoCredentials(email, password)) {
+      handleDemoLogin();
+      return;
+    }
     const res = await apiFetch<{ user: AuthUserDTO; token: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
     setToken(res.token);
     setUser(res.user);
+    setIsDemoMode(false);
     setHasUsers(true);
     const wsList = await apiFetch<{ workspaces: WorkspaceDTO[] }>(
       '/api/workspaces',
@@ -186,6 +224,7 @@ export default function App() {
     });
     setToken(res.token);
     setUser(res.user);
+    setIsDemoMode(false);
     setHasUsers(true);
     const wsList = await apiFetch<{ workspaces: WorkspaceDTO[] }>(
       '/api/workspaces',
@@ -209,14 +248,25 @@ export default function App() {
     }
     setToken(null);
     setUser(null);
-    const preview = await fetch('/api/preview').then((r) => r.json());
-    setBundle(preview);
-    setWorkspaces([preview.workspace]);
-    setFromSnapshotId(preview.workspace.baselineSnapshotId);
-    setToSnapshotId(preview.workspace.activeSnapshotId);
-    setDraftGraph(null);
-    setHasUnsavedEdits(false);
-    setSchemaFilter('ALL');
+    try {
+      const preview = await fetch('/api/preview').then((r) => {
+        if (!r.ok) throw new Error(`Preview failed (${r.status})`);
+        return r.json();
+      });
+      if (!preview?.workspace || !Array.isArray(preview.snapshots)) {
+        throw new Error('Preview bundle unavailable');
+      }
+      setBundle(preview);
+      setWorkspaces([preview.workspace]);
+      setFromSnapshotId(preview.workspace.baselineSnapshotId);
+      setToSnapshotId(preview.workspace.activeSnapshotId);
+      setDraftGraph(null);
+      setHasUnsavedEdits(false);
+      setSchemaFilter('ALL');
+      setIsDemoMode(Boolean(preview.isDemoMode));
+    } catch {
+      applyDemoBundle();
+    }
     showToast('Signed out');
   };
 
@@ -435,6 +485,18 @@ export default function App() {
         notifications={notifications}
         onOpenSettings={() => setPrimaryTab('settings')}
       />
+
+      {(isDemoMode || bundle.isDemoMode) && (
+        <div
+          role="status"
+          className="shrink-0 border-b border-amber-300 bg-amber-50 px-4 py-2 text-[12.5px] font-medium text-amber-900"
+        >
+          Demo mode — sample schema data, backend not connected.
+          {user?.email === DEMO_USER.email
+            ? ' Signed in as demo@schemascope.local.'
+            : ' Use the demo account demo@schemascope.local / demo1234 from Sign In.'}
+        </div>
+      )}
 
       {/* Primary 7-Tab Nav */}
       <PrimaryNav activeTab={primaryTab} onChangeTab={setPrimaryTab} />
@@ -995,6 +1057,7 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onLogin={handleLogin}
         onRegister={handleRegister}
+        onDemoLogin={handleDemoLogin}
       />
 
       <NodeEditorModal

@@ -1,5 +1,6 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { X, Loader2, ShieldCheck } from 'lucide-react';
+import { DEMO_EMAIL, DEMO_PASSWORD, isDemoCredentials } from '../demo/demoBundle.ts';
 
 interface AuthModalProps {
   open: boolean;
@@ -8,6 +9,7 @@ interface AuthModalProps {
   onClose: () => void;
   onLogin: (email: string, password: string) => Promise<void>;
   onRegister: (name: string, email: string, password: string) => Promise<void>;
+  onDemoLogin: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -17,6 +19,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
   onLogin,
   onRegister,
+  onDemoLogin,
 }) => {
   const [mode, setMode] = useState<'login' | 'register'>(hasUsers ? 'login' : 'register');
   const [name, setName] = useState('');
@@ -34,8 +37,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!open) return null;
 
+  const handleDemoLogin = () => {
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    setError(null);
+    onDemoLogin();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Frontend-only visitor demo: invented credentials, no backend account.
+    if (mode === 'login' && isDemoCredentials(email, password)) {
+      handleDemoLogin();
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -142,6 +158,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             {mode === 'register' ? 'Create Account & Continue' : 'Sign In'}
           </button>
+
+          <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2.5 text-[12px] text-amber-900">
+            <p className="font-medium">Demo account: demo@schemascope.local / demo1234</p>
+            <p className="mt-0.5 text-amber-800">
+              Frontend demo login with sample schema data — no backend account needed.
+            </p>
+            <button
+              type="button"
+              onClick={handleDemoLogin}
+              className="mt-2 w-full h-8 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-[12.5px] font-medium cursor-pointer transition-colors"
+            >
+              Use demo account
+            </button>
+          </div>
 
           <div className="pt-2 border-t border-[var(--m3-outline-variant)] flex items-center justify-between text-[12px] text-[#6B7280]">
             <span>Backend: {storageMode === 'postgresql' ? 'PostgreSQL (Drizzle)' : 'Preview Store'}</span>
