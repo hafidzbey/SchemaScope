@@ -4,6 +4,8 @@
 
 **Visual PostgreSQL Schema Explorer, Interactive ERD Builder, and SQL/HCL Migration Diff Workspace**
 
+**Live Demo:** https://schemascope-alpha.vercel.app (frontend demo with sample data; demo account on login page where shown)
+
 <p>
   <img src="https://img.shields.io/badge/React-19.0-111827?style=flat-square&logo=react&logoColor=61DAFB" alt="React 19" />
   <img src="https://img.shields.io/badge/TypeScript-Strict-1D4ED8?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
